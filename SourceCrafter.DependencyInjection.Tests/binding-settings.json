@@ -1,0 +1,42 @@
+{
+  "Probe": {
+    "Name": "probe",
+    "Count": " 42 ",
+    "Big": "9000000000",
+    "Enabled": "True",
+    "Ratio": "1.5e3",
+    "Money": " 12.50 ",
+    "Mode": "second",
+    "Flags": "A, C",
+    "Id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+    "Timeout": "00:00:07.5000000",
+    "When": "2026-11-29T10:00:00",
+    "Maybe": "",
+    "MaybeSet": "5",
+    "Link": "relative/path",
+    "NoLink": "",
+    "Links": [ "a", "" ],
+    "Mask": "0xFF",
+    "Hash": " #1F ",
+    "Short": "&H10",
+    "HexNumbers": [ "0x10", "#20", "5" ],
+    "Letter": "x",
+    "renamed": "by key name",
+    "FromBase": "base value",
+    "ReadOnlyCount": "99",
+    "Nested": { "Value": "7", "Deeper": { "Text": "deep" } },
+    "Fixed": { "Value": "8" },
+    "Entries": [
+      { "Address": "10.0.0.1:5000", "Zone": "a" },
+      {},
+      { "Address": "node-b:5000" },
+      "not an object",
+      { "Address": "bad", "Port": "x" }
+    ],
+    "Numbers": [ "1", "x", "3" ],
+    "Tags": [ "a", "b" ],
+    "Kept": [ "added" ],
+    "Empty": [],
+    "Missing": null
+  }
+}

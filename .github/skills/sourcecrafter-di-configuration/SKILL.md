@@ -47,6 +47,7 @@ public sealed class OrderService(ShopSettings settings);   // injected by type, 
 - `[JsonConfiguration(optional: true)]` is the default: a missing file gives default-valued settings **without an error**. Use `optional: false` when the settings are mandatory.
 - A setting is a singleton by default (`lifetime:` changes it). The generated member is `internal`, named `Settings`, or `{Key}Settings` with `key:` (`nameFormat:` to change it).
 - `IConfiguration` itself: the container exposes it as the `Configuration` member (`nameFormat` on `[JsonConfiguration]`).
+- Binding is generated code (no reflection): trimming and Native AOT keep the settings. It covers scalars and classes with a public parameterless constructor whose public get/set properties are scalars, nested classes, `T[]` or `List<T>`, with `ConfigurationBinder`'s rules. Other shapes still use `ConfigurationBinder.Bind` and get warning SCDI28.
 
 ## Common mistakes
 
@@ -55,3 +56,4 @@ public sealed class OrderService(ShopSettings settings);   // injected by type, 
 | CS0103 `Settings` does not exist | `[JsonConfiguration]` is missing (assembly or container). Without it no setting is emitted. |
 | Settings empty / zero, no error | `appsettings.json` isn't copied to the output, or the section path is wrong (`"Shop"` vs `"Shop:Sub"`). |
 | CS0246 `JsonSetting` not found | `using SourceCrafter.DependencyInjection.MsConfiguration.Metadata;` |
+| SCDI28 (bound by reflection) | The setting type has a dictionary, interface, struct, `init`/`required` member or no parameterless constructor. Use a supported shape for trimming/AOT, or ignore it if the app isn't trimmed. |

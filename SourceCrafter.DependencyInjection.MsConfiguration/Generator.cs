@@ -35,6 +35,20 @@ public sealed class Partials : IIncrementalGenerator
     //private const string FullyQualifiedJsonSettingMetaName = "SourceCrafter.DependencyInjection.MsConfiguration.Metadata.JsonSettingAttribute";
     internal readonly static string generatedCodeAttribute = ParseToolAndVersion();
 
+    internal static Diagnostic ReflectionBinding(Location? location, string path, string reason)
+    {
+        DiagnosticDescriptor rule = new(
+            id: "SCDI28",
+            title: "This [JsonSetting] is bound by reflection",
+            messageFormat: "Setting '{0}' is bound with ConfigurationBinder (reflection: not trim/Native AOT safe) because {1}. Generated binding covers classes with a public parameterless constructor and public get/set properties of scalars, nested classes, arrays and List<T>.",
+            category: "SourceCrafter.DependencyInjection.Usage",
+            defaultSeverity: DiagnosticSeverity.Warning,
+            isEnabledByDefault: true
+        );
+
+        return Diagnostic.Create(rule, location, path, reason);
+    }
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
 #if DEBUG_SG
@@ -114,6 +128,9 @@ public sealed class Partials : IIncrementalGenerator
                     }
 
                     // Segunda pasada: los settings, ya con toda la configuracion registrada.
+                    BindingWriter binding = new(model.Compilation, cls);
+                    List<(Location?, string, string)> fallbacks = [];
+
                     foreach (var attr in cls.GetAttributes())
                     {
                         if (attr.AttributeClass?.ToGlobalNonGenericNamespace() is not FullyQualifiedJsonSettingMetaName
@@ -140,10 +157,19 @@ public sealed class Partials : IIncrementalGenerator
 #if DEBUG_SG
                         Trace.WriteLine($"SCMSCONFDI: Building {shortName}{key2.GetHashCode()}{SymbolEqualityComparer.Default.GetHashCode(type)}");
 #endif
-                        settings.Add(new SettingsMeta(settingPath, configMethodName2, type.AllowsNull(), isPrimitive, lifetime, settingType, identifier, fieldIdentifier, nullable));
+                        // Enlace generado (sin reflexion); una forma no soportada sigue con ConfigurationBinder y da SCDI28.
+                        string? reason = null;
+                        var generated = isPrimitive ? binding.Scalar(type, configMethodName2, settingPath) : binding.Object(type, out reason);
+
+                        if (generated is null)
+                            fallbacks.Add((attr.ApplicationSyntaxReference?.GetSyntax(c).GetLocation(), settingPath, reason ?? type.ToDisplayString() + ": unsupported scalar type"));
+
+                        settings.Add(new SettingsMeta(settingPath, configMethodName2, type.AllowsNull(), isPrimitive, lifetime, settingType, identifier, fieldIdentifier, nullable, generated));
                     }
 
                     emitter?.Settings = settings;
+                    emitter?.Binding = binding;
+                    emitter?.Fallbacks = fallbacks;
 
                     return emitter!;
                 })
@@ -158,6 +184,9 @@ public sealed class Partials : IIncrementalGenerator
                 foreach (var emitter in emitters)
                 {
                     emitter.Emit(context.AddSource, uniqueFileNames);
+
+                    foreach (var (location, path, reason) in emitter.Fallbacks)
+                        context.ReportDiagnostic(ReflectionBinding(location, path, reason));
                 }
             });
     }
@@ -374,6 +403,10 @@ public sealed class Partials : IIncrementalGenerator
     {
         internal List<SettingsMeta> Settings = null!;
 
+        internal BindingWriter Binding = null!;
+
+        internal List<(Location? Location, string Path, string Reason)> Fallbacks = [];
+
         string GetFileName(Dictionary<string, byte> uniqueName)
         {
             ref var count = ref CollectionsMarshal.GetValueRefOrAddDefault(uniqueName, metadataName, out var exists);
@@ -457,6 +490,8 @@ using global::Microsoft.Extensions.Configuration;
 ");
             foreach (var handle in Settings) handle.AppendSetting(code);
 
+            code.Append(Binding.Code);
+
             code.Append('}');
 
             addSource($"{GetFileName(uniqueFileNames)}.msConfig.g", code.ToString());
@@ -508,7 +543,8 @@ internal class CompilationMeta(bool isMsConfigInstalled, Dictionary<string, Part
     }
 }
 
-internal sealed class SettingsMeta(string settingPath, object configMethodName, bool typeAllowsNull, bool isPrimitive, Lifetime lifetime, string settingType, string identifier, string fieldIdentifier, bool nullable)
+/// <param name="generated">Escalar: la expresion que lo lee; objeto: el metodo que lo enlaza (<see cref="BindingWriter"/>); null: ConfigurationBinder.</param>
+internal sealed class SettingsMeta(string settingPath, object configMethodName, bool typeAllowsNull, bool isPrimitive, Lifetime lifetime, string settingType, string identifier, string fieldIdentifier, bool nullable, string? generated)
 {
     internal void AppendSetting(StringBuilder code)
     {
@@ -539,7 +575,15 @@ internal sealed class SettingsMeta(string settingPath, object configMethodName, 
             .AddSpace()
             .Append(identifier);
 
-        if (isPrimitive)
+        if (isPrimitive && generated is not null)
+        {
+            code.Append(" => ").Append(generated);
+
+            if (typeAllowsNull && !nullable) code.Append('!');
+
+            code.Append(';');
+        }
+        else if (isPrimitive)
         {
             code.Append(@" => ")
                 .Append(configMethodName)
@@ -582,11 +626,18 @@ internal sealed class SettingsMeta(string settingPath, object configMethodName, 
                 .Append(settingType)
                 .Append(@"();");
 
-            code.Append(@"
+            if (generated is not null)
+                code.Append(@"
+
+                ").Append(generated).Append("(").Append(configMethodName).Append(@".GetSection(""").Append(settingPath).Append(@"""), setting);");
+            else
+                code.Append(@"
 
                 ").Append(configMethodName).Append(@"
                     .GetSection(""").Append(settingPath).Append(@""")                
-                    .Bind(setting);
+                    .Bind(setting);");
+
+            code.Append(@"
 
                 return setting;
             }

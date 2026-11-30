@@ -121,4 +121,72 @@ public class ConfigurationCompositionTests
 		partial.Should().Contain("global::System.IO.Path.Combine(global::System.AppContext.BaseDirectory, \"appsettings\")")
 			.And.NotContain("GetFullPath");
 	}
+
+	/// <summary>
+	/// Objetos, escalares, arrays y listas se enlazan con codigo generado: sin <c>ConfigurationBinder.Bind</c>/<c>GetValue</c> (reflexion,
+	/// que el recorte de Native AOT puede vaciar) y sin SCDI28.
+	/// </summary>
+	[Fact]
+	public void SupportedSettingsAreBoundWithoutReflection()
+	{
+		var result = GeneratorHarness.RunWithConfiguration("""
+			using SourceCrafter.DependencyInjection.Attributes;
+			using SourceCrafter.DependencyInjection.MsConfiguration.Metadata;
+
+			namespace Probe;
+
+			public class Host { public string Address { get; set; } = ""; public int? Port { get; set; } }
+			public class Options { public long Epoch { get; set; } public Host[] Hosts { get; set; } = []; public System.Collections.Generic.List<string> Tags { get; } = []; public Host? Main { get; set; } }
+
+			[ServiceProvider]
+			[JsonConfiguration]
+			[JsonSetting<Options>("Options")]
+			public partial class Container { }
+
+			[ServiceProvider]
+			[JsonConfiguration]
+			[JsonSetting<int>("Timeout")]
+			public partial class Scalar { }
+			""");
+
+		result.Errors.Should().BeEmpty();
+		result.HasDiagnostic("SCDI28").Should().BeFalse();
+
+		var partials = string.Concat(result.Sources.Where(s => s.Key.Contains("msConfig")).Select(s => s.Value));
+		partials.Should().NotContain(".Bind(").And.NotContain("GetValue<")
+			.And.Contain(".GetSection(\"Options\"), setting);").And.Contain("private static void __scdi_Bind0(");
+	}
+
+	/// <summary>Una forma no soportada (aqui un diccionario y un setter <c>init</c>) sigue con <c>ConfigurationBinder</c> y lo avisa con SCDI28.</summary>
+	[Fact]
+	public void UnsupportedSettingsFallBackToReflectionWithSCDI28()
+	{
+		var result = GeneratorHarness.RunWithConfiguration("""
+			using SourceCrafter.DependencyInjection.Attributes;
+			using SourceCrafter.DependencyInjection.MsConfiguration.Metadata;
+
+			namespace Probe;
+
+			public class Mapped { public System.Collections.Generic.Dictionary<string, int> Map { get; set; } = new(); }
+			public class Init { public string? Name { get; init; } }
+
+			[ServiceProvider]
+			[JsonConfiguration]
+			[JsonSetting<Mapped>("Mapped")]
+			public partial class Container { }
+
+			[ServiceProvider]
+			[JsonConfiguration]
+			[JsonSetting<Init>("Init")]
+			public partial class Other { }
+			""");
+
+		result.Errors.Should().BeEmpty();
+
+		var warnings = result.GeneratorDiagnostics.Where(d => d.Id == "SCDI28").Select(d => d.GetMessage()).ToList();
+		warnings.Should().HaveCount(2);
+		warnings.Should().Contain(m => m.Contains("'Mapped'") && m.Contains("'Map' has an unsupported type"));
+		warnings.Should().Contain(m => m.Contains("'Init'") && m.Contains("'Name' is init-only"));
+		string.Concat(result.Sources.Where(s => s.Key.Contains("msConfig")).Select(s => s.Value)).Should().Contain(".Bind(setting);");
+	}
 }

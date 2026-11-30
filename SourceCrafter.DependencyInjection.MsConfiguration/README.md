@@ -99,17 +99,27 @@ public partial class ServiceContainer
             {
                 global::SourceCrafter.DependencyInjection.Tests.AppSettings setting = new global::SourceCrafter.DependencyInjection.Tests.AppSettings();
 
-                Configuration
-                    .GetSection("AppSettings")                
-                    .Bind(setting);
+                __scdi_Bind0(Configuration.GetSection("AppSettings"), setting);
 
                 return setting;
             }
         }
     }
 
+    // AppSettings: generated binding (no reflection), same rules as ConfigurationBinder.Bind.
+    private static void __scdi_Bind0(global::Microsoft.Extensions.Configuration.IConfiguration __c, global::SourceCrafter.DependencyInjection.Tests.AppSettings __t)
+    {
+        if (__c["Setting1"] is { } __v0) __t.Setting1 = __v0;
+        if (__c["Setting2"] is { } __v1) __t.Setting2 = __v1;
+    }
 }
 ```
+
+### Trimming and Native AOT
+
+Settings are bound by generated code, not by the reflection-based `ConfigurationBinder.Bind`/`GetValue`, so a trimmed or Native AOT app keeps them (no IL2026/IL3050 from the binding). Supported shapes: scalars (`string`, `bool`, numbers, enums, `Guid`, `TimeSpan`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `Uri` and their `Nullable`), and classes with a public parameterless constructor whose public properties are scalars, nested classes, `T[]` or `List<T>`.
+
+Binding follows `ConfigurationBinder`: only properties with a public getter (and a public setter to assign), `[ConfigurationKeyName]`, arrays rebuilt from their current items plus the section's, lists extended, an element that does not convert is skipped, an empty `Nullable` value keeps the current one, and a scalar that does not convert throws `InvalidOperationException` with its path. Any other shape (dictionaries, interfaces, custom structs, `init` or `required` members, constructor parameters, `[TypeConverter]`) is still bound by `ConfigurationBinder` and reported with warning **SCDI28**.
 
 ### At Runtime
 
